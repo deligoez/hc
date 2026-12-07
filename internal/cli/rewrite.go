@@ -362,7 +362,7 @@ func buildSplit(runner, tempRunner *git.Runner, orig *git.CommitInfo, rw *plan.R
 		return nil, output.NewValidationError(wrap(err.Error()), errHint(err))
 	}
 	if err := plan.ValidateCoverage(sub, parsedFiles); err != nil {
-		return nil, output.NewValidationError(wrap(err.Error()), errHint(err))
+		return nil, output.NewValidationError(wrap(err.Error()), rewriteHint(err, orig.SHA))
 	}
 
 	diffMap := make(map[string]*diff.FileDiff, len(parsedFiles))
@@ -462,6 +462,21 @@ func treeEntryOf(r *git.Runner, rev, path string) (mode, blob string, exists boo
 }
 
 // errHint extracts the hint from an ACError-shaped error.
+// rewriteHint is errHint for a rewrite: the hints that send the reader to
+// the working-tree diff point at the commit's hunks in hc log instead, since
+// that is where a rewrite plan's paths and indices come from.
+func rewriteHint(err error, sha string) string {
+	logCmd := fmt.Sprintf("'hc log %s^..%s --json'", shortSHA(sha), shortSHA(sha))
+	switch hint := errHint(err); hint {
+	case plan.HintFileNotInDiff:
+		return "Only include files the commit changes. Run " + logCmd + " to see them."
+	case plan.HintHunkOutOfRange:
+		return "Run " + logCmd + " to see the commit's hunks."
+	default:
+		return hint
+	}
+}
+
 func errHint(err error) string {
 	if acErr, ok := err.(*output.ACError); ok {
 		return acErr.Hint
