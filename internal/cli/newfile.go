@@ -64,7 +64,7 @@ func expandNewFile(runner *git.Runner, fd *diff.FileDiff) {
 func expandTestInsertions(runner *git.Runner, fd *diff.FileDiff) {
 	out := make([]diff.Hunk, 0, len(fd.Hunks))
 	for _, h := range fd.Hunks {
-		if isExpandableInsertion(h) {
+		if isExpandableInsertion(h) && mayHoldTwoTests(h.Lines) {
 			if pieces := splitAdditionBySection(runner, fd.Path, h, false); len(pieces) >= 2 {
 				out = append(out, pieces...)
 				continue
@@ -79,6 +79,27 @@ func expandTestInsertions(runner *git.Runner, fd *diff.FileDiff) {
 		out[k].Index = k
 	}
 	fd.Hunks = out
+}
+
+// mayHoldTwoTests is a cheap necessary condition for splitAdditionBySection
+// to find two tests in a test file's insertion, checked on the lines
+// themselves before paying for git's funcname probes (about 100 ms a hunk).
+// A group opens only at a line that is git's funcname for itself, so it must
+// pass the same function-like and test-function tests on its own text.
+// Measured on 150 commits of this repo: 38 insertions in test files were
+// probed and none split, which doubled hc log's run time.
+func mayHoldTwoTests(lines []diff.Line) bool {
+	found := 0
+	for k := range lines {
+		s := strings.TrimSpace(strings.TrimRight(lines[k].Content, "\r\n"))
+		if isFunctionSection(s) && isTestFunction(s, lines, decorationStart(lines, k), k) {
+			found++
+			if found == 2 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func isExpandableInsertion(h diff.Hunk) bool {
