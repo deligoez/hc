@@ -360,7 +360,7 @@ func runPlanFrom(planData []byte, runner *git.Runner, dryRun bool, prefix string
 	if resume != nil {
 		baseRef = resume.Base
 	}
-	relabelFencedHeadings(parsedFiles, func(path string) ([]byte, error) {
+	relabelSections(parsedFiles, func(path string) ([]byte, error) {
 		return runner.BaseBlob(baseRef, path)
 	})
 	if w := multiSectionWarning(p, parsedFiles); w != "" {

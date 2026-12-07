@@ -138,7 +138,7 @@ func runDiff(runner *git.Runner) (*diffResult, error) {
 			"",
 		)
 	}
-	relabelFencedHeadings(files, func(path string) ([]byte, error) {
+	relabelSections(files, func(path string) ([]byte, error) {
 		return runner.BaseBlob("", path)
 	})
 

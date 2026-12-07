@@ -235,7 +235,7 @@ func headingLabel(section string) string {
 	return strings.TrimSpace(strings.TrimRight(s[level:], " \t#"))
 }
 
-// relabelFencedHeadings corrects the heading git reports for prose hunks.
+// relabelSections corrects the heading git reports for prose hunks.
 // Git's markdown driver matches any line that LOOKS like an ATX heading, and
 // it does not know about fenced code blocks: a "# comment" inside a ```bash
 // example becomes the section of every hunk below it until the next real
@@ -246,7 +246,7 @@ func headingLabel(section string) string {
 // of the file (the index for a working-tree diff, the parent for a commit).
 // Only files where git reported a heading are read; a read error leaves the
 // file as git labeled it.
-func relabelFencedHeadings(files []diff.FileDiff, base func(path string) ([]byte, error)) {
+func relabelSections(files []diff.FileDiff, base func(path string) ([]byte, error)) {
 	for i := range files {
 		fd := &files[i]
 		if !isProseFile(fd.Path) || fd.IsNew || fd.IsBinary || !hasHeadingSection(fd.Hunks) {
