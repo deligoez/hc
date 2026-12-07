@@ -167,3 +167,25 @@ func TestInsertionStaysWholeWhereItShould(t *testing.T) {
 		})
 	}
 }
+
+// TestWorkingTreeKeepsInsertedTestsWhole: the expansion is for history only.
+// hc diff, hc plan and hc run share git's hunk indices, so the same insertion
+// left uncommitted stays one hunk there.
+func TestWorkingTreeKeepsInsertedTestsWhole(t *testing.T) {
+	dir := t.TempDir()
+	r := initRepo(t, dir)
+	must(t, os.WriteFile(filepath.Join(dir, ".gitattributes"), []byte("*.php diff=php\n"), 0o644))
+	must(t, os.MkdirAll(filepath.Join(dir, "tests"), 0o755))
+	f := filepath.Join(dir, insertionTestPath)
+	must(t, os.WriteFile(f, []byte(insertionBase), 0o644))
+	must(t, run(r, "add", "-A"))
+	must(t, run(r, "commit", "-qm", "add SmsTest"))
+	must(t, os.WriteFile(f, []byte(insertionAfter("it_a", "it_b", "it_c")), 0o644))
+	result, err := runDiff(r)
+	if err != nil {
+		t.Fatalf("runDiff: %v", err)
+	}
+	if hunks := result.Files[0].Hunks; len(hunks) != 3 {
+		t.Errorf("hc diff must keep git's 3 hunks, got %d", len(hunks))
+	}
+}
