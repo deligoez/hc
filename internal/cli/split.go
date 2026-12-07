@@ -111,7 +111,7 @@ func runSplit(runner *git.Runner, rangeArg, template string, hunksMode bool) (*p
 			return runner.BaseBlob(sha+"^", path)
 		})
 		if hunksMode {
-			expandNewFileHunks(runner, files)
+			expandAdditionHunks(runner, files)
 		}
 		subject, _ := splitMessage(ci.Message)
 		rw := plan.Rewrite{Commit: shortSHA(ci.SHA)}

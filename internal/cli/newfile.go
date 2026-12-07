@@ -10,7 +10,7 @@ import (
 )
 
 // A brand-new file arrives as ONE whole-file addition hunk, so it could never
-// be split per function the way modified files are. expandNewFileHunks fixes
+// be split per function the way modified files are. expandAdditionHunks fixes
 // that for history-facing commands (hc log / split / rewrite): it rewrites
 // the single hunk into per-section synthetic hunks, detected with git's own
 // funcname machinery. Staging is unaffected -- Reconstruct treats the pieces
@@ -24,11 +24,11 @@ import (
 // reviews a per-function split of a file this large anyway.
 const newFileExpandMaxLines = 20000
 
-// expandNewFileHunks splits each new file's whole-file addition hunk by
+// expandAdditionHunks splits each new file's whole-file addition hunk by
 // enclosing section, in place. Files that cannot or need not split are left
 // untouched. Detection failures degrade silently to the unsplit hunk: the
 // draft quality drops, correctness does not.
-func expandNewFileHunks(runner *git.Runner, files []diff.FileDiff) {
+func expandAdditionHunks(runner *git.Runner, files []diff.FileDiff) {
 	for i := range files {
 		fd := &files[i]
 		if !fd.IsNew || fd.IsBinary || len(fd.Hunks) != 1 {

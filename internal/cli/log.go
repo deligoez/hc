@@ -112,7 +112,7 @@ func runLog(runner *git.Runner, rangeArg string, filesOnly bool) (*logOutputJSON
 		relabelSections(files, func(path string) ([]byte, error) {
 			return runner.BaseBlob(sha+"^", path)
 		})
-		expandNewFileHunks(runner, files)
+		expandAdditionHunks(runner, files)
 		for i := range files {
 			if filesOnly {
 				jf := diffFileJSON{
