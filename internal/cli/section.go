@@ -235,21 +235,31 @@ func headingLabel(section string) string {
 	return strings.TrimSpace(strings.TrimRight(s[level:], " \t#"))
 }
 
-// relabelSections corrects the heading git reports for prose hunks.
-// Git's markdown driver matches any line that LOOKS like an ATX heading, and
-// it does not know about fenced code blocks: a "# comment" inside a ```bash
-// example becomes the section of every hunk below it until the next real
-// heading. That splits one section into two in `hc plan` and the granularity
-// warning, and shows the agent a shell comment as the section.
+// relabelSections corrects the sections git reports where git's rule -- the
+// nearest match strictly before the hunk -- names the wrong one:
+//
+//   - In a prose file, git's markdown driver matches any line that LOOKS like
+//     an ATX heading, and it does not know about fenced code blocks: a
+//     "# comment" inside a ```bash example becomes the section of every hunk
+//     below it until the next real heading.
+//   - In a code file, a hunk that starts with decoration (a docblock, comment
+//     or attribute) belongs to the declaration that decoration sits on, which
+//     is below it -- where git never looks.
+//
+// Either way one section reads as two in `hc plan` and the granularity
+// warning, and the agent is shown the wrong section.
 //
 // Git takes the funcname from the hunk's PRE-image, so base returns that side
 // of the file (the index for a working-tree diff, the parent for a commit).
-// Only files where git reported a heading are read; a read error leaves the
+// A file is read only when one of its hunks needs it; a read error leaves the
 // file as git labeled it.
 func relabelSections(files []diff.FileDiff, base func(path string) ([]byte, error)) {
 	for i := range files {
 		fd := &files[i]
-		if !isProseFile(fd.Path) || fd.IsNew || fd.IsBinary || !hasHeadingSection(fd.Hunks) {
+		prose := isProseFile(fd.Path)
+		if fd.IsNew || fd.IsBinary ||
+			(prose && !hasHeadingSection(fd.Hunks)) ||
+			(!prose && !hasDecorationHunk(fd.Hunks)) {
 			continue
 		}
 		content, err := base(fd.Path)
@@ -257,14 +267,116 @@ func relabelSections(files []diff.FileDiff, base func(path string) ([]byte, erro
 			continue
 		}
 		lines := strings.Split(string(content), "\n")
-		fenced := fencedLines(lines)
-		for j := range fd.Hunks {
-			if headingLabel(fd.Hunks[j].Section) != "" {
-				fd.Hunks[j].Section = unfencedHeading(lines, fenced, fd.Hunks[j])
-			}
+		if prose {
+			relabelFencedHeadings(fd.Hunks, lines)
+		} else {
+			relabelDecoratedDeclarations(fd.Hunks, lines)
 		}
 	}
 }
+
+func relabelFencedHeadings(hunks []diff.Hunk, lines []string) {
+	fenced := fencedLines(lines)
+	for j := range hunks {
+		if headingLabel(hunks[j].Section) != "" {
+			hunks[j].Section = unfencedHeading(lines, fenced, hunks[j])
+		}
+	}
+}
+
+func relabelDecoratedDeclarations(hunks []diff.Hunk, lines []string) {
+	for j := range hunks {
+		if decl := decoratedDeclaration(hunks[j], lines); decl != "" {
+			hunks[j].Section = decl
+		}
+	}
+}
+
+func hasDecorationHunk(hunks []diff.Hunk) bool {
+	for _, h := range hunks {
+		if startsWithDecoration(h.Lines) {
+			return true
+		}
+	}
+	return false
+}
+
+// startsWithDecoration reports whether a hunk's first non-blank changed line
+// is decoration (see isDecorationLine).
+func startsWithDecoration(lines []diff.Line) bool {
+	for _, l := range lines {
+		if l.Op == diff.OpContext || isBlankLine(l.Content) {
+			continue
+		}
+		return isDecorationLine(l.Content)
+	}
+	return false
+}
+
+// decoratedDeclaration returns the declaration line a hunk's leading
+// decoration belongs to, or "" when it belongs to none. The walk follows the
+// post-image down from the hunk's first changed line: leading blank lines are
+// skipped, then decoration lines; the first line after them decides, and only
+// a declaration (declaredName) names a section. A blank line between the
+// decoration and that line ends the walk, as it does in decorationStart.
+//
+// The walk runs through the hunk's added lines first. When every changed line
+// is decoration or blank, it continues below the hunk in base, whose lines
+// there are unchanged and so equal the post-image's. A deleted line that is
+// neither keeps the walk inside the hunk: the hunk then changes code as well,
+// and git's label for that code stands.
+func decoratedDeclaration(h diff.Hunk, base []string) string {
+	if !startsWithDecoration(h.Lines) {
+		return ""
+	}
+	onlyDecoration := true
+	var walk []string
+	for _, l := range h.Lines {
+		text := strings.TrimRight(l.Content, "\r\n")
+		switch l.Op {
+		case diff.OpAdd:
+			walk = append(walk, text)
+		case diff.OpDelete:
+			onlyDecoration = onlyDecoration && (isBlankLine(text) || isDecorationLine(text))
+		}
+	}
+	if decl, decided := declarationAfterDecoration(walk); decided || !onlyDecoration {
+		return decl
+	}
+	below := int(h.OldStart) // a pure insertion sits after old line OldStart
+	if h.OldCount > 0 {
+		below = int(h.OldStart + h.OldCount - 1)
+	}
+	if below > len(base) {
+		return ""
+	}
+	decl, _ := declarationAfterDecoration(append(walk, base[below:]...))
+	return decl
+}
+
+// declarationAfterDecoration walks lines past leading blanks and then
+// decoration, and reports what the first other line declares. decided is
+// false only when the lines ran out first.
+func declarationAfterDecoration(lines []string) (decl string, decided bool) {
+	seen := false
+	for _, raw := range lines {
+		text := strings.TrimRight(raw, "\r")
+		switch {
+		case isBlankLine(text) && !seen:
+			continue
+		case isDecorationLine(text):
+			seen = true
+			continue
+		}
+		if seen && declaredName(text) != "" {
+			return strings.TrimSpace(text), true
+		}
+		return "", true
+	}
+	return "", false
+}
+
+func isBlankLine(s string) bool { return strings.TrimSpace(s) == "" }
 
 func hasHeadingSection(hunks []diff.Hunk) bool {
 	for _, h := range hunks {
