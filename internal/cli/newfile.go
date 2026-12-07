@@ -38,7 +38,7 @@ func expandAdditionHunks(runner *git.Runner, files []diff.FileDiff) {
 		if h.OldCount != 0 || len(h.Lines) < 2 || len(h.Lines) > newFileExpandMaxLines {
 			continue
 		}
-		expanded := splitAdditionBySection(runner, fd.Path, h)
+		expanded := splitAdditionBySection(runner, fd.Path, h, true)
 		if len(expanded) < 2 {
 			continue
 		}
@@ -46,8 +46,17 @@ func expandAdditionHunks(runner *git.Runner, files []diff.FileDiff) {
 	}
 }
 
+// additionSpan is one group of an addition hunk being split by section.
+type additionSpan struct {
+	start     int // 0-based first line index (after decoration walk-back)
+	declStart int // 0-based declaration line index
+	section   string
+}
+
+// splitAdditionBySection splits a pure-insertion hunk into per-section
 // insertion hunks. Returns nil when sections cannot discriminate (fewer than
-// two function-like groups).
+// two function-like groups). Every piece inserts at the hunk's own old-side
+// position, in file order, so selecting all of them reproduces the hunk.
 //
 // Three refinements keep intermediate commits meaningful:
 //   - In TEST files (per isTestFile) only test-like functions open groups;
@@ -55,12 +64,12 @@ func expandAdditionHunks(runner *git.Runner, files []diff.FileDiff) {
 //     them, so the split is per-TEST, not per-function.
 //   - Decoration lines immediately above a declaration (attributes like
 //     #[Test], docblocks, comments) ride with the function they decorate.
-//   - A trailing closing scaffold (lines less indented than the last
-//     declaration -- a class's closing brace) is carved into its own final
-//     hunk, labeled "closing scaffold". Committing it FIRST keeps every
-//     intermediate file syntactically closed: later hunks insert their
-//     lines before it by construction.
-func splitAdditionBySection(runner *git.Runner, path string, h diff.Hunk) []diff.Hunk {
+//   - With carveTrailer, a trailing closing scaffold (lines less indented
+//     than the last declaration -- a class's closing brace) is carved into
+//     its own final hunk, labeled "closing scaffold". Committing it FIRST
+//     keeps every intermediate file syntactically closed: later hunks insert
+//     their lines before it by construction.
+func splitAdditionBySection(runner *git.Runner, path string, h diff.Hunk, carveTrailer bool) []diff.Hunk {
 	sections, err := detectLineSections(runner, path, h.Lines)
 	if err != nil {
 		return nil
@@ -70,12 +79,7 @@ func splitAdditionBySection(runner *git.Runner, path string, h diff.Hunk) []diff
 	// Group boundaries open at lines whose enclosing section is a NEW
 	// function-like declaration; everything before the first boundary
 	// (package/imports/class scaffold) rides with the first group.
-	type span struct {
-		start     int // 0-based first line index (after decoration walk-back)
-		declStart int // 0-based declaration line index
-		section   string
-	}
-	var spans []span
+	var spans []additionSpan
 	current := ""
 	for k, sec := range sections {
 		if sec == current || !isFunctionSection(sec) {
@@ -91,7 +95,7 @@ func splitAdditionBySection(runner *git.Runner, path string, h diff.Hunk) []diff
 		if n := len(spans); n > 0 && start <= spans[n-1].declStart {
 			start = spans[n-1].declStart + 1
 		}
-		spans = append(spans, span{start: start, declStart: k, section: sec})
+		spans = append(spans, additionSpan{start: start, declStart: k, section: sec})
 	}
 	if len(spans) < 2 {
 		return nil
@@ -100,7 +104,10 @@ func splitAdditionBySection(runner *git.Runner, path string, h diff.Hunk) []diff
 
 	// Carve the trailing closing scaffold: the suffix of lines less indented
 	// than the last declaration (e.g. a class's closing brace).
-	trailerStart := trailingScaffoldStart(h.Lines, spans[len(spans)-1].declStart)
+	trailerStart := len(h.Lines)
+	if carveTrailer {
+		trailerStart = trailingScaffoldStart(h.Lines, spans[len(spans)-1].declStart)
+	}
 
 	// Sanity: every span must own at least one line, in order. If detection
 	// degenerated (it should not), keep the file whole rather than emit
@@ -121,28 +128,26 @@ func splitAdditionBySection(runner *git.Runner, path string, h diff.Hunk) []diff
 		if i+1 < len(spans) {
 			end = spans[i+1].start
 		}
-		hunks = append(hunks, diff.Hunk{
-			Index:    i,
-			OldStart: 0,
-			OldCount: 0,
-			NewStart: int64(sp.start + 1),
-			NewCount: int64(end - sp.start),
-			Section:  sp.section,
-			Lines:    h.Lines[sp.start:end],
-		})
+		hunks = append(hunks, additionPiece(h, i, sp.start, end, sp.section))
 	}
 	if trailerStart < len(h.Lines) {
-		hunks = append(hunks, diff.Hunk{
-			Index:    len(spans),
-			OldStart: 0,
-			OldCount: 0,
-			NewStart: int64(trailerStart + 1),
-			NewCount: int64(len(h.Lines) - trailerStart),
-			Section:  trailerSectionLabel,
-			Lines:    h.Lines[trailerStart:],
-		})
+		hunks = append(hunks, additionPiece(h, len(spans), trailerStart, len(h.Lines), trailerSectionLabel))
 	}
 	return hunks
+}
+
+// additionPiece cuts lines [start, end) out of the insertion hunk h as an
+// insertion hunk of its own, at h's old-side position.
+func additionPiece(h diff.Hunk, index, start, end int, section string) diff.Hunk {
+	return diff.Hunk{
+		Index:    index,
+		OldStart: h.OldStart,
+		OldCount: 0,
+		NewStart: h.NewStart + int64(start),
+		NewCount: int64(end - start),
+		Section:  section,
+		Lines:    h.Lines[start:end],
+	}
 }
 
 // trailerSectionLabel marks the synthetic closing-scaffold hunk of an
