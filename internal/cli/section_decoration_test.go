@@ -147,3 +147,37 @@ func TestDecorationWithoutDeclarationKeepsGitLabel(t *testing.T) {
 		})
 	}
 }
+
+// TestLogNewDocblockStaysWithItsMethod: hc log (and so hc split --hunks)
+// reads the base from the parent commit, and must reach the declaration
+// below the docblock too.
+func TestLogNewDocblockStaysWithItsMethod(t *testing.T) {
+	dir := t.TempDir()
+	r := initRepo(t, dir)
+	must(t, os.WriteFile(filepath.Join(dir, ".gitattributes"), []byte("*.php diff=php\n"), 0o644))
+	f := filepath.Join(dir, "Sms.php")
+	must(t, os.WriteFile(f, []byte("<?php\n\nclass Sms\n{\n"+
+		"    protected function mobileLink(): ?string\n    {\n        return null;\n    }\n\n"+
+		"    protected function generateText(): string\n    {\n        return 'x';\n    }\n}\n"), 0o644))
+	must(t, run(r, "add", "-A"))
+	must(t, run(r, "commit", "-m", "add Sms.php"))
+	must(t, os.WriteFile(f, []byte("<?php\n\nclass Sms\n{\n"+
+		"    protected function mobileLink(): ?string\n    {\n        return null;\n    }\n\n"+
+		"    /** Builds the text. */\n"+
+		"    protected function generateText(): string\n    {\n        return 'y';\n    }\n}\n"), 0o644))
+	must(t, run(r, "commit", "-am", "document generateText"))
+
+	out, acErr := runLog(r, "HEAD~1..HEAD", false)
+	if acErr != nil {
+		t.Fatalf("runLog: %v", acErr)
+	}
+	hunks := out.Commits[0].Files[0].Hunks
+	if len(hunks) != 2 {
+		t.Fatalf("want 2 hunks, got %d", len(hunks))
+	}
+	for i, h := range hunks {
+		if h.Section != "protected function generateText(): string" {
+			t.Errorf("hunk %d section = %q, want generateText's declaration", i, h.Section)
+		}
+	}
+}
