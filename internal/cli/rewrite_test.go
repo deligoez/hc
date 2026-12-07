@@ -627,3 +627,20 @@ func TestRewriteHintPointsAtHcLog(t *testing.T) {
 		t.Errorf("hint = %q, want %q", acErr.Hint, want)
 	}
 }
+
+// TestRewriteCoverageHintHasNoAllowUnplanned: a rewrite plan has no
+// allow_unplanned, so an unassigned hunk's hint must not offer it.
+func TestRewriteCoverageHintHasNoAllowUnplanned(t *testing.T) {
+	r := insertionRepo(t, insertionTestPath, insertionAfter("it_a"))
+	sha, err := r.ResolveSHA("HEAD")
+	must(t, err)
+	planJSON := `{"rewrites":[{"commit":"` + sha + `","commits":[
+		{"message":"test: some","files":[{"path":"` + insertionTestPath + `","hunks":[0]}]}]}]}`
+	_, acErr := runRewrite([]byte(planJSON), r, rewriteOpts{})
+	if acErr == nil {
+		t.Fatal("an unassigned hunk must be refused")
+	}
+	if want := "Assign " + insertionTestPath + " hunks 1,2 to a commit."; acErr.Hint != want {
+		t.Errorf("hint = %q, want %q", acErr.Hint, want)
+	}
+}
