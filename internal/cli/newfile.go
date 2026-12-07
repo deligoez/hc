@@ -155,7 +155,7 @@ func splitAdditionBySection(runner *git.Runner, path string, h diff.Hunk, carveT
 		if n := len(spans); n > 0 && start <= spans[n-1].declStart {
 			start = spans[n-1].declStart + 1
 		}
-		spans = append(spans, additionSpan{start: start, declStart: k, section: sec})
+		spans = append(spans, additionSpan{start: start, declStart: k, section: fullDeclaration(sec, h.Lines[k])})
 	}
 	if len(spans) < 2 {
 		return nil
@@ -194,6 +194,17 @@ func splitAdditionBySection(runner *git.Runner, path string, h diff.Hunk, carveT
 		hunks = append(hunks, additionPiece(h, len(spans), trailerStart, len(h.Lines), trailerSectionLabel))
 	}
 	return hunks
+}
+
+// fullDeclaration returns the declaration line itself in place of git's
+// funcname for it, which git cuts at about 80 bytes (and sectionKey at 72):
+// a long test name would otherwise end mid-word in the section and in draft
+// commit messages. The line is used only when it is the one git matched.
+func fullDeclaration(sec string, line diff.Line) string {
+	if text := strings.TrimSpace(strings.TrimRight(line.Content, "\r\n")); strings.HasPrefix(text, sec) {
+		return text
+	}
+	return sec
 }
 
 // additionPiece cuts lines [start, end) out of the insertion hunk h as an
