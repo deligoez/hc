@@ -73,7 +73,7 @@ Each hunk in `hc diff --json` carries what you need to classify it -- never gues
 | Old path deleted + new path untracked | Rename/move | TWO entries: `{"path": "old"}` and `{"path": "new"}` (may share a commit); git shows it as a rename in history automatically. **If you renamed with `git mv`, run `git reset HEAD` first** -- `git mv` STAGES the rename, and hc reads unstaged changes only, so until you unstage it `hc diff` cannot see the rename at all and `hc run` rejects the plan |
 | `is_intent_to_add: true` (new file WITH hunks) | Stale `git add -N` from another tool | Nothing -- hc skips it from coverage and warns; plan its path only if you want it committed |
 
-**Hunk boundaries are git's:** `-U0` merges edits on adjacent lines into ONE hunk, and hc cannot split inside a hunk. If two logical changes ended up in the same hunk, either commit them together or make the edits in separate passes next time.
+**Hunk boundaries are git's:** `-U0` merges edits on adjacent lines into ONE hunk, and hc cannot split inside a hunk in the working tree. If two logical changes ended up in the same hunk, either commit them together or make the edits in separate passes next time. (Once committed, several tests inserted together into a test file CAN be split per test -- see *Splitting Existing Commits*.)
 
 ## Teaching git where a section starts
 
@@ -272,6 +272,8 @@ hc rewrite plan.json
 - **Intermediate commits stay syntactically valid.** The file's trailing closing scaffold (a class's closing brace) is exposed as a final `closing scaffold` hunk -- **assign it to the FIRST commit** (as `hc split --hunks` drafts do): later hunks insert before it by construction, so every intermediate file is closed. Preamble rides with the first group automatically.
 - Section detection uses git's own funcname machinery, so a language whose declarations git does not recognize by default (indented methods: PHP, Ruby, ...) needs its `.gitattributes` line or the new file stays ONE hunk -- and a custom `xfuncname` driver redefines the boundaries with no hc involvement. See *Teaching git where a section starts*.
 - Plain-text/config new files (no function-like sections) keep their single whole-file hunk.
+
+**Tests inserted together into an EXISTING test file split per test the same way.** Writing three tests in one pass between existing ones gives git one insertion hunk; in `hc log`/`hc split --hunks`/`hc rewrite` that hunk is exposed as one hunk per test, numbered in file order with the file's other hunks (so later indices shift). Any subset can go in any commit order -- each test lands where it was written. Only test files expand, and only history: in the working tree the insertion stays one hunk, so committing tests one at a time remains the cleaner path.
 
 Rules:
 
