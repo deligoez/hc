@@ -608,3 +608,22 @@ func endpoint() {
 	}
 	assertSameContent(t, r, oldHead)
 }
+
+// TestRewriteHintPointsAtHcLog: a rewrite plan's indices come from the
+// commit's diff, so an out-of-range index must send the reader to hc log for
+// that commit, not to the working tree's hc diff.
+func TestRewriteHintPointsAtHcLog(t *testing.T) {
+	r := insertionRepo(t, insertionTestPath, insertionAfter("it_a"))
+	sha, err := r.ResolveSHA("HEAD")
+	must(t, err)
+	planJSON := `{"rewrites":[{"commit":"` + sha + `","commits":[
+		{"message":"test: all","files":[{"path":"` + insertionTestPath + `","hunks":[0,1,2,9]}]}]}]}`
+	_, acErr := runRewrite([]byte(planJSON), r, rewriteOpts{})
+	if acErr == nil {
+		t.Fatal("an out-of-range index must be refused")
+	}
+	short := shortSHA(sha)
+	if want := "Run 'hc log " + short + "^.." + short + " --json' to see the commit's hunks."; acErr.Hint != want {
+		t.Errorf("hint = %q, want %q", acErr.Hint, want)
+	}
+}
