@@ -105,3 +105,41 @@ func TestSplitHunksDraftsOneCommitPerInsertedTest(t *testing.T) {
 		}
 	}
 }
+
+// TestRewriteAppliesInsertedTestsOutOfOrder: the pieces share one old-side
+// position, so a rewrite that commits the LAST inserted test first must still
+// place every test where it was written, and end byte-identical.
+func TestRewriteAppliesInsertedTestsOutOfOrder(t *testing.T) {
+	after := insertionAfter("it_a", "it_b", "it_c")
+	r := insertionRepo(t, insertionTestPath, after)
+	sha, err := r.ResolveSHA("HEAD")
+	must(t, err)
+
+	planJSON := `{"rewrites":[{"commit":"` + sha + `","commits":[
+		{"message":"test: it_c","files":[{"path":"` + insertionTestPath + `","hunks":[3]}]},
+		{"message":"test: it_a","files":[{"path":"` + insertionTestPath + `","hunks":[1]}]},
+		{"message":"test: the rest","files":[{"path":"` + insertionTestPath + `","hunks":[0,2,4]}]}]}]}`
+	res, acErr := runRewrite([]byte(planJSON), r, rewriteOpts{})
+	if acErr != nil {
+		t.Fatalf("runRewrite: %v | %s", acErr, acErr.Hint)
+	}
+	if !res.TreeIdentical || res.Summary.Replacements != 3 {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+
+	first, err := r.Run("show", "HEAD~2:"+insertionTestPath)
+	must(t, err)
+	if first != strings.Replace(insertionBase, "    #[Test]\n    public function it_logs", insertionTest("it_c")+"    #[Test]\n    public function it_logs", 1) {
+		t.Errorf("first replacement must hold only it_c, before it_logs:\n%s", first)
+	}
+	second, err := r.Run("show", "HEAD~1:"+insertionTestPath)
+	must(t, err)
+	if strings.Index(second, "it_a(") > strings.Index(second, "it_c(") || strings.Contains(second, "it_b(") {
+		t.Errorf("second replacement must hold it_a above it_c and no it_b:\n%s", second)
+	}
+	final, err := r.Run("show", "HEAD:"+insertionTestPath)
+	must(t, err)
+	if final != after {
+		t.Errorf("final content must be byte-identical to the original")
+	}
+}
