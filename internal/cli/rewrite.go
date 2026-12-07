@@ -464,17 +464,22 @@ func treeEntryOf(r *git.Runner, rev, path string) (mode, blob string, exists boo
 // errHint extracts the hint from an ACError-shaped error.
 // rewriteHint is errHint for a rewrite: the hints that send the reader to
 // the working-tree diff point at the commit's hunks in hc log instead, since
-// that is where a rewrite plan's paths and indices come from.
+// that is where a rewrite plan's paths and indices come from, and a coverage
+// hint drops its "or add ... to allow_unplanned" escape, which a rewrite
+// plan does not have.
 func rewriteHint(err error, sha string) string {
 	logCmd := fmt.Sprintf("'hc log %s^..%s --json'", shortSHA(sha), shortSHA(sha))
-	switch hint := errHint(err); hint {
+	hint := errHint(err)
+	switch hint {
 	case plan.HintFileNotInDiff:
 		return "Only include files the commit changes. Run " + logCmd + " to see them."
 	case plan.HintHunkOutOfRange:
 		return "Run " + logCmd + " to see the commit's hunks."
-	default:
-		return hint
 	}
+	if i := strings.LastIndex(hint, ", or add "); i >= 0 && strings.HasSuffix(hint, " to allow_unplanned.") {
+		return hint[:i] + "."
+	}
+	return hint
 }
 
 func errHint(err error) string {
