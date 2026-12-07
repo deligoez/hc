@@ -10,40 +10,79 @@ import (
 )
 
 // A brand-new file arrives as ONE whole-file addition hunk, so it could never
-// be split per function the way modified files are. expandAdditionHunks fixes
-// that for history-facing commands (hc log / split / rewrite): it rewrites
-// the single hunk into per-section synthetic hunks, detected with git's own
-// funcname machinery. Staging is unaffected -- Reconstruct treats the pieces
-// as ordinary insertion hunks against an empty base, and selecting all of
-// them reproduces the original content byte-for-byte.
+// be split per function the way modified files are. Several tests written in
+// one pass into an EXISTING test file have the same problem: git's -U0 diff
+// merges adjacent added lines into one insertion hunk. expandAdditionHunks
+// fixes both for history-facing commands (hc log / split / rewrite): it
+// rewrites such a hunk into per-section synthetic hunks, detected with git's
+// own funcname machinery. Staging is unaffected -- Reconstruct treats the
+// pieces as ordinary insertion hunks at the original hunk's position, and
+// selecting all of them reproduces the original content byte-for-byte.
 //
-// Detection is skipped (file keeps its single hunk) for binary files, files
-// where sections cannot discriminate, and pathological sizes.
+// Detection is skipped (the hunk stays whole) for binary files, hunks where
+// sections cannot discriminate, and pathological sizes. In a modified file
+// only TEST files expand: there the split is per test, which is the
+// one-commit-per-new-test rule; elsewhere a modified file's indices stay
+// git's.
 
 // newFileExpandMaxLines guards detection cost on pathological inputs; nobody
 // reviews a per-function split of a file this large anyway.
 const newFileExpandMaxLines = 20000
 
-// expandAdditionHunks splits each new file's whole-file addition hunk by
-// enclosing section, in place. Files that cannot or need not split are left
-// untouched. Detection failures degrade silently to the unsplit hunk: the
-// draft quality drops, correctness does not.
+// expandAdditionHunks splits addition hunks by enclosing section, in place:
+// a new file's whole-file hunk, and every pure insertion in a modified test
+// file. Hunks that cannot or need not split are left untouched. Detection
+// failures degrade silently to the unsplit hunk: the draft quality drops,
+// correctness does not.
 func expandAdditionHunks(runner *git.Runner, files []diff.FileDiff) {
 	for i := range files {
 		fd := &files[i]
-		if !fd.IsNew || fd.IsBinary || len(fd.Hunks) != 1 {
-			continue
+		switch {
+		case fd.IsBinary || fd.IsDeleted:
+		case fd.IsNew:
+			expandNewFile(runner, fd)
+		case isTestFile(fd.Path):
+			expandTestInsertions(runner, fd)
 		}
-		h := fd.Hunks[0]
-		if h.OldCount != 0 || len(h.Lines) < 2 || len(h.Lines) > newFileExpandMaxLines {
-			continue
-		}
-		expanded := splitAdditionBySection(runner, fd.Path, h, true)
-		if len(expanded) < 2 {
-			continue
-		}
+	}
+}
+
+func expandNewFile(runner *git.Runner, fd *diff.FileDiff) {
+	if len(fd.Hunks) != 1 || !isExpandableInsertion(fd.Hunks[0]) {
+		return
+	}
+	if expanded := splitAdditionBySection(runner, fd.Path, fd.Hunks[0], true); len(expanded) >= 2 {
 		fd.Hunks = expanded
 	}
+}
+
+// expandTestInsertions splits every pure insertion of a modified test file
+// per test, then renumbers the file's hunks in file order: hc log, split and
+// rewrite address hunks by that position. No closing scaffold is carved --
+// the insertion sits inside a class that is already closed, so each piece
+// is a whole test on its own.
+func expandTestInsertions(runner *git.Runner, fd *diff.FileDiff) {
+	out := make([]diff.Hunk, 0, len(fd.Hunks))
+	for _, h := range fd.Hunks {
+		if isExpandableInsertion(h) {
+			if pieces := splitAdditionBySection(runner, fd.Path, h, false); len(pieces) >= 2 {
+				out = append(out, pieces...)
+				continue
+			}
+		}
+		out = append(out, h)
+	}
+	if len(out) == len(fd.Hunks) {
+		return
+	}
+	for k := range out {
+		out[k].Index = k
+	}
+	fd.Hunks = out
+}
+
+func isExpandableInsertion(h diff.Hunk) bool {
+	return h.OldCount == 0 && len(h.Lines) >= 2 && len(h.Lines) <= newFileExpandMaxLines
 }
 
 // additionSpan is one group of an addition hunk being split by section.
