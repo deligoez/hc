@@ -81,3 +81,23 @@ func TestDocblockLineStaysWithItsMethod(t *testing.T) {
 		"        $this->send();\n    }\n}\n"
 	assertOneSection(t, diffPHPEdit(t, before, after), "sendLink")
 }
+
+// TestDecoratedNewMethodTakesItsOwnName: a test method inserted between two
+// others leads with its attribute, so git labels the hunk with the method
+// above. The declaration is inside the hunk, after the decoration.
+func TestDecoratedNewMethodTakesItsOwnName(t *testing.T) {
+	before := "<?php\n\nclass SmsTest\n{\n" +
+		"    #[Test]\n    public function it_sends(): void\n    {\n        $this->assertTrue(true);\n    }\n\n" +
+		"    #[Test]\n    public function it_logs(): void\n    {\n        $this->assertTrue(true);\n    }\n}\n"
+	after := "<?php\n\nclass SmsTest\n{\n" +
+		"    #[Test]\n    public function it_sends(): void\n    {\n        $this->assertTrue(true);\n    }\n\n" +
+		"    /** Covers the opt-out. */\n    #[Test]\n    public function it_skips(): void\n    {\n        $this->assertFalse(false);\n    }\n\n" +
+		"    #[Test]\n    public function it_logs(): void\n    {\n        $this->assertTrue(true);\n    }\n}\n"
+	hunks := diffPHPEdit(t, before, after).Files[0].Hunks
+	if len(hunks) != 1 {
+		t.Fatalf("want 1 hunk, got %d", len(hunks))
+	}
+	if got := hunkSectionLabel("Sms.php", hunks[0]); got != "it_skips" {
+		t.Errorf("label = %q, want it_skips (section %q)", got, hunks[0].Section)
+	}
+}
