@@ -32,8 +32,9 @@ jobs:
       # here is always actionable.
       #
       # Pinned by the same four rules as the tools in ci.yml -- exact version,
-      # equal to what runs locally (v1.6.0), compatible with this job's Go, and
+      # equal to what runs locally (v1.10.0), compatible with this job's Go, and
       # reviewed on a date, because a pin is a decision that rots.
-      # Review by 2026-12-01.
-      - run: go install golang.org/x/vuln/cmd/govulncheck@v1.6.0
+      # Reviewed 2026-12-07: bumped from v1.6.0; no reachable findings.
+      # Review by 2027-06-01.
+      - run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
       - run: govulncheck ./...
