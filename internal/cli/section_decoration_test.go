@@ -64,3 +64,20 @@ func TestNewDocblockStaysWithItsMethod(t *testing.T) {
 		"        return 'x';\n    }\n}\n"
 	assertOneSection(t, diffPHPEdit(t, before, after), "generateText")
 }
+
+// TestDocblockLineStaysWithItsMethod: one @see line added inside an existing
+// docblock, plus a guard in the method's body. The rest of the docblock sits
+// below the hunk, between it and the declaration.
+func TestDocblockLineStaysWithItsMethod(t *testing.T) {
+	before := "<?php\n\nclass Sms\n{\n" +
+		"    protected function mobileLink(string $c): ?string\n    {\n        return null;\n    }\n\n" +
+		"    /**\n     * @see SmsTest::it_sends_the_link()\n     */\n" +
+		"    public function sendLink(): void\n    {\n        $this->send();\n    }\n}\n"
+	after := "<?php\n\nclass Sms\n{\n" +
+		"    protected function mobileLink(string $c): ?string\n    {\n        return null;\n    }\n\n" +
+		"    /**\n     * @see SmsTest::it_sends_the_link()\n     * @see SmsTest::it_skips_the_link()\n     */\n" +
+		"    public function sendLink(): void\n    {\n" +
+		"        if ($this->disabled()) {\n            return;\n        }\n\n" +
+		"        $this->send();\n    }\n}\n"
+	assertOneSection(t, diffPHPEdit(t, before, after), "sendLink")
+}
