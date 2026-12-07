@@ -266,12 +266,17 @@ func relabelSections(files []diff.FileDiff, base func(path string) ([]byte, erro
 		if err != nil {
 			continue
 		}
-		lines := strings.Split(string(content), "\n")
 		if prose {
-			relabelFencedHeadings(fd.Hunks, lines)
-		} else {
-			relabelDecoratedDeclarations(fd.Hunks, lines)
+			relabelFencedHeadings(fd.Hunks, strings.Split(string(content), "\n"))
+			continue
 		}
+		// Decoration belongs to what stands below it AFTER the change, and
+		// base plus every hunk of the file is exactly that.
+		post, err := diff.Reconstruct(content, fd.Hunks)
+		if err != nil {
+			continue
+		}
+		relabelDecoratedDeclarations(fd.Hunks, strings.Split(string(post), "\n"))
 	}
 }
 
@@ -284,9 +289,9 @@ func relabelFencedHeadings(hunks []diff.Hunk, lines []string) {
 	}
 }
 
-func relabelDecoratedDeclarations(hunks []diff.Hunk, lines []string) {
+func relabelDecoratedDeclarations(hunks []diff.Hunk, post []string) {
 	for j := range hunks {
-		if decl := decoratedDeclaration(hunks[j], lines); decl != "" {
+		if decl := decoratedDeclaration(hunks[j], post); decl != "" {
 			hunks[j].Section = decl
 		}
 	}
@@ -321,12 +326,13 @@ func startsWithDecoration(lines []diff.Line) bool {
 // decoration and that line ends the walk, as it does in decorationStart.
 //
 // The walk runs through the hunk's added lines first. When every changed line
-// is decoration or blank, it continues below the hunk in base, whose lines
-// there are unchanged and so equal the post-image's. A deleted line that is
-// neither keeps the walk inside the hunk: the hunk then changes code as well,
-// and git's label for that code stands. A hunk that only deletes walks its
-// deleted lines instead: removed decoration belonged to the declaration below.
-func decoratedDeclaration(h diff.Hunk, base []string) string {
+// is decoration or blank, it continues below the hunk in the post-image, so a
+// declaration another hunk of the file renames is read as it now stands. A
+// deleted line that is neither keeps the walk inside the hunk: the hunk then
+// changes code as well, and git's label for that code stands. A hunk that
+// only deletes walks its deleted lines instead: removed decoration belonged
+// to the declaration below.
+func decoratedDeclaration(h diff.Hunk, post []string) string {
 	if !startsWithDecoration(h.Lines) {
 		return ""
 	}
@@ -349,14 +355,14 @@ func decoratedDeclaration(h diff.Hunk, base []string) string {
 	if decl, decided := declarationAfterDecoration(walk); decided || !onlyDecoration {
 		return decl
 	}
-	below := int(h.OldStart) // a pure insertion sits after old line OldStart
-	if h.OldCount > 0 {
-		below = int(h.OldStart + h.OldCount - 1)
+	below := int(h.NewStart) // a pure deletion sits after new line NewStart
+	if h.NewCount > 0 {
+		below = int(h.NewStart + h.NewCount - 1)
 	}
-	if below > len(base) {
+	if below > len(post) {
 		return ""
 	}
-	decl, _ := declarationAfterDecoration(append(walk, base[below:]...))
+	decl, _ := declarationAfterDecoration(append(walk, post[below:]...))
 	return decl
 }
 
