@@ -378,8 +378,10 @@ class TerminateOtherApplicationsActionTest extends TestCase
 			t.Fatalf("degenerate zero-length hunk: %+v", h)
 		}
 	}
-	if !strings.Contains(hunks[0].Section, "it_terminates_only") ||
-		!strings.Contains(hunks[1].Section, "it_does_not_terminate") ||
+	// Whole names, past git's ~80-byte funcname cut: the declaration line is
+	// part of the piece, so nothing forces the label to end mid-word.
+	if !strings.Contains(hunks[0].Section, "it_terminates_only_other_terminable_car_sales_applications_of_the_same_farmer(") ||
+		!strings.Contains(hunks[1].Section, "it_does_not_terminate_applications_of_other_farmers_with_very_long_name_too(") ||
 		hunks[2].Section != "closing scaffold" {
 		t.Fatalf("sections wrong: %q / %q / %q", hunks[0].Section, hunks[1].Section, hunks[2].Section)
 	}
