@@ -101,3 +101,49 @@ func TestDecoratedNewMethodTakesItsOwnName(t *testing.T) {
 		t.Errorf("label = %q, want it_skips (section %q)", got, hunks[0].Section)
 	}
 }
+
+// TestDecorationWithoutDeclarationKeepsGitLabel pins where the walk stops:
+// decoration followed by anything but a declaration, decoration separated
+// from the declaration by a blank line, and a hunk that also deletes real
+// code all keep git's label -- here the method above, mobileLink.
+func TestDecorationWithoutDeclarationKeepsGitLabel(t *testing.T) {
+	head := "<?php\n\nclass Sms\n{\n    protected function mobileLink(string $c): ?string\n    {\n"
+	tail := "        return null;\n    }\n\n" +
+		"    protected function generateText(): string\n    {\n        return 'x';\n    }\n}\n"
+	cases := []struct{ name, before, after string }{
+		{
+			name:   "comment above a statement",
+			before: head + tail,
+			after:  head + "        // Nothing to link yet.\n" + tail,
+		},
+		{
+			name:   "comment before a closing brace",
+			before: head + "        return null;\n    }\n\n    protected function generateText(): string\n    {\n        return 'x';\n    }\n}\n",
+			after:  head + "        return null;\n        // Done.\n    }\n\n    protected function generateText(): string\n    {\n        return 'x';\n    }\n}\n",
+		},
+		{
+			name:   "blank line between comment and declaration",
+			before: head + tail,
+			after:  head + "        return null;\n    }\n\n    // Text helpers.\n\n    protected function generateText(): string\n    {\n        return 'x';\n    }\n}\n",
+		},
+		{
+			// The hunk starts with decoration but also deletes a property,
+			// which is real code: the docblock that replaced both must not
+			// carry the hunk down to generateText.
+			name:   "decoration replacing a deleted property",
+			before: head + "        return null;\n    }\n\n    /** Default text. */\n    protected $text = 'x';\n    protected function generateText(): string\n    {\n        return 'x';\n    }\n}\n",
+			after:  head + "        return null;\n    }\n\n    /** Builds the text. */\n    protected function generateText(): string\n    {\n        return 'x';\n    }\n}\n",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			hunks := diffPHPEdit(t, c.before, c.after).Files[0].Hunks
+			if len(hunks) != 1 {
+				t.Fatalf("want 1 hunk, got %d", len(hunks))
+			}
+			if got := hunkSectionLabel("Sms.php", hunks[0]); got != "mobileLink" {
+				t.Errorf("label = %q, want mobileLink (section %q)", got, hunks[0].Section)
+			}
+		})
+	}
+}
