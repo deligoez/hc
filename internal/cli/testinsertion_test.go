@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/deligoez/hc/internal/diff"
 	"github.com/deligoez/hc/internal/git"
 )
 
@@ -187,5 +188,35 @@ func TestWorkingTreeKeepsInsertedTestsWhole(t *testing.T) {
 	}
 	if hunks := result.Files[0].Hunks; len(hunks) != 3 {
 		t.Errorf("hc diff must keep git's 3 hunks, got %d", len(hunks))
+	}
+}
+
+// TestMayHoldTwoTests pins the probe precheck: it must pass every insertion
+// the split can cut (two test declarations, by name or by attribute) and
+// reject the ones it cannot, such as a test plus a helper or a body of calls.
+func TestMayHoldTwoTests(t *testing.T) {
+	added := func(text string) []diff.Line {
+		var lines []diff.Line
+		for _, l := range strings.SplitAfter(text, "\n") {
+			if l != "" {
+				lines = append(lines, diff.Line{Op: diff.OpAdd, Content: l})
+			}
+		}
+		return lines
+	}
+	cases := []struct {
+		name, text string
+		want       bool
+	}{
+		{"two PHP tests", insertionTest("it_a") + insertionTest("it_b"), true},
+		{"two attributed tests", "    #[Test]\n    public function sends(): void {}\n    #[Test]\n    public function logs(): void {}\n", true},
+		{"two Go tests", "func TestA(t *testing.T) {\n}\n\nfunc TestB(t *testing.T) {\n}\n", true},
+		{"a test and a helper", insertionTest("it_a") + "    private function makeSms(): Sms\n    {\n        return new Sms();\n    }\n", false},
+		{"a body of calls", "        $this->assertTrue($a);\n        $this->assertFalse($b);\n", false},
+	}
+	for _, c := range cases {
+		if got := mayHoldTwoTests(added(c.text)); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
 	}
 }
