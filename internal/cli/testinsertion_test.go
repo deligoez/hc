@@ -82,3 +82,26 @@ func TestLogSplitsInsertedTestsPerTest(t *testing.T) {
 		}
 	}
 }
+
+// TestSplitHunksDraftsOneCommitPerInsertedTest: hc split --hunks turns the
+// pieces into one draft commit per new test, beside the body edits.
+func TestSplitHunksDraftsOneCommitPerInsertedTest(t *testing.T) {
+	r := insertionRepo(t, insertionTestPath, insertionAfter("it_a", "it_b", "it_c"))
+	rp, _, acErr := runSplit(r, "HEAD~1..HEAD", "{section}", true)
+	if acErr != nil {
+		t.Fatalf("runSplit: %v", acErr)
+	}
+	commits := rp.Rewrites[0].Commits
+	want := []string{"it_sends", "it_a", "it_b", "it_c", "it_logs"}
+	if len(commits) != len(want) {
+		t.Fatalf("want %d draft commits, got %d: %+v", len(want), len(commits), commits)
+	}
+	for i, c := range commits {
+		if c.Message != want[i] {
+			t.Errorf("commit %d message = %q, want %s", i, c.Message, want[i])
+		}
+		if hunks := c.Files[0].Hunks; len(hunks) != 1 || hunks[0] != i {
+			t.Errorf("commit %d hunks = %v, want [%d]", i, hunks, i)
+		}
+	}
+}
