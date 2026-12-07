@@ -43,8 +43,10 @@ jobs:
       # v2.12.2 broke rule 3: it bundles staticcheck v0.7.0, whose IR builder
       # panics with `unexpected expr: *ast.KeyValueExpr` on the Go 1.27 standard
       # library. v2.13.0 added go1.27 support; v2.13.2 bundles staticcheck v0.8.1.
-      # Review by 2026-12-01.
-      - run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.13.2
+      # Reviewed 2026-12-07: bumped to v2.15.0 (bundles staticcheck v0.8.2), and
+      # deadcode below to v0.53.0; both pass this tree unchanged on go1.27.1.
+      # Review by 2027-06-01.
+      - run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
       - run: golangci-lint run
 
       # golangci-lint's `unused` skips exported identifiers by design, so an
@@ -52,5 +54,5 @@ jobs:
       # graph instead and does not care about case.
       # Pinned like golangci-lint above: an unpinned tool in the gate can break
       # CI with no change to this repo, which is the hardest kind of red to read.
-      - run: go install golang.org/x/tools/cmd/deadcode@v0.49.0
+      - run: go install golang.org/x/tools/cmd/deadcode@v0.53.0
       - run: ./scripts/deadcode.sh
