@@ -143,3 +143,27 @@ func TestRewriteAppliesInsertedTestsOutOfOrder(t *testing.T) {
 		t.Errorf("final content must be byte-identical to the original")
 	}
 }
+
+// TestInsertionStaysWholeWhereItShould: a single inserted test has nothing to
+// split, and a file that is not a test file keeps git's hunks -- the split is
+// the one-commit-per-new-test rule, not a per-function one.
+func TestInsertionStaysWholeWhereItShould(t *testing.T) {
+	cases := []struct {
+		name, path, after string
+	}{
+		{"one inserted test", insertionTestPath, insertionAfter("it_a")},
+		{"not a test file", "src/Sms.php", insertionAfter("it_a", "it_b", "it_c")},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := insertionRepo(t, c.path, c.after)
+			out, acErr := runLog(r, "HEAD~1..HEAD", false)
+			if acErr != nil {
+				t.Fatalf("runLog: %v", acErr)
+			}
+			if hunks := out.Commits[0].Files[0].Hunks; len(hunks) != 3 {
+				t.Errorf("want git's 3 hunks, got %d", len(hunks))
+			}
+		})
+	}
+}
