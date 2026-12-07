@@ -191,6 +191,44 @@ func TestWorkingTreeKeepsInsertedTestsWhole(t *testing.T) {
 	}
 }
 
+// TestRewriteTestsAppendedToTheClass: tests appended after the last method
+// are the most common shape. Committed in reverse, every intermediate file
+// must stay brace-balanced and the result byte-identical.
+func TestRewriteTestsAppendedToTheClass(t *testing.T) {
+	after := strings.TrimSuffix(insertionBase, "}\n") + "\n" +
+		strings.TrimSuffix(insertionTest("it_a")+insertionTest("it_b"), "\n") + "}\n"
+	r := insertionRepo(t, insertionTestPath, after)
+	out, acErr := runLog(r, "HEAD~1..HEAD", false)
+	if acErr != nil {
+		t.Fatalf("runLog: %v", acErr)
+	}
+	if hunks := out.Commits[0].Files[0].Hunks; len(hunks) != 2 {
+		t.Fatalf("want one hunk per appended test, got %d: %+v", len(hunks), hunks)
+	}
+	sha, err := r.ResolveSHA("HEAD")
+	must(t, err)
+	planJSON := `{"rewrites":[{"commit":"` + sha + `","commits":[
+		{"message":"test: it_b","files":[{"path":"` + insertionTestPath + `","hunks":[1]}]},
+		{"message":"test: it_a","files":[{"path":"` + insertionTestPath + `","hunks":[0]}]}]}]}`
+	res, acErr := runRewrite([]byte(planJSON), r, rewriteOpts{})
+	if acErr != nil {
+		t.Fatalf("runRewrite: %v | %s", acErr, acErr.Hint)
+	}
+	if !res.TreeIdentical {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+	first, err := r.Run("show", "HEAD~1:"+insertionTestPath)
+	must(t, err)
+	if strings.Count(first, "{") != strings.Count(first, "}") || strings.Contains(first, "it_a(") {
+		t.Errorf("first replacement must be balanced and hold only it_b:\n%s", first)
+	}
+	final, err := r.Run("show", "HEAD:"+insertionTestPath)
+	must(t, err)
+	if final != after {
+		t.Errorf("final content must be byte-identical to the original")
+	}
+}
+
 // TestMayHoldTwoTests pins the probe precheck: it must pass every insertion
 // the split can cut (two test declarations, by name or by attribute) and
 // reject the ones it cannot, such as a test plus a helper or a body of calls.
