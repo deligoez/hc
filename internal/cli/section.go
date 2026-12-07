@@ -324,21 +324,27 @@ func startsWithDecoration(lines []diff.Line) bool {
 // is decoration or blank, it continues below the hunk in base, whose lines
 // there are unchanged and so equal the post-image's. A deleted line that is
 // neither keeps the walk inside the hunk: the hunk then changes code as well,
-// and git's label for that code stands.
+// and git's label for that code stands. A hunk that only deletes walks its
+// deleted lines instead: removed decoration belonged to the declaration below.
 func decoratedDeclaration(h diff.Hunk, base []string) string {
 	if !startsWithDecoration(h.Lines) {
 		return ""
 	}
 	onlyDecoration := true
-	var walk []string
+	var added, deleted []string
 	for _, l := range h.Lines {
 		text := strings.TrimRight(l.Content, "\r\n")
 		switch l.Op {
 		case diff.OpAdd:
-			walk = append(walk, text)
+			added = append(added, text)
 		case diff.OpDelete:
+			deleted = append(deleted, text)
 			onlyDecoration = onlyDecoration && (isBlankLine(text) || isDecorationLine(text))
 		}
+	}
+	walk := added
+	if len(walk) == 0 {
+		walk = deleted
 	}
 	if decl, decided := declarationAfterDecoration(walk); decided || !onlyDecoration {
 		return decl
