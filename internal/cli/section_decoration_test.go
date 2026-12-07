@@ -95,6 +95,21 @@ func TestRemovedDocblockStaysWithItsMethod(t *testing.T) {
 	assertOneSection(t, diffPHPEdit(t, before, after), "generateText")
 }
 
+// TestDocblockFollowsARename: the docblock and the declaration it sits on
+// change in separate hunks, renaming the method. Both hunks take the NEW
+// name, which only the post-image holds.
+func TestDocblockFollowsARename(t *testing.T) {
+	before := "<?php\n\nclass Sms\n{\n" +
+		"    protected function mobileLink(string $c): ?string\n    {\n        return null;\n    }\n\n" +
+		"    /**\n     * Builds the text.\n     *\n     * Short form.\n     */\n" +
+		"    protected function generateText(): string\n    {\n        return 'x';\n    }\n}\n"
+	after := "<?php\n\nclass Sms\n{\n" +
+		"    protected function mobileLink(string $c): ?string\n    {\n        return null;\n    }\n\n" +
+		"    /**\n     * Builds the SMS text.\n     *\n     * Short form.\n     */\n" +
+		"    protected function buildText(): string\n    {\n        return 'x';\n    }\n}\n"
+	assertOneSection(t, diffPHPEdit(t, before, after), "buildText")
+}
+
 // TestDecoratedNewMethodTakesItsOwnName: a test method inserted between two
 // others leads with its attribute, so git labels the hunk with the method
 // above. The declaration is inside the hunk, after the decoration.
